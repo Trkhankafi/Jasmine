@@ -4,12 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#080905" />
-  <meta name="description" content="A living, animated 3D sunflower bouquet, made especially for Jasmine." />
+  <meta name="description" content="A living, animated 3D sunflower field at golden hour, with butterflies, made especially for Jasmine." />
   <title>For You Jasmine 🌻</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500;1,600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=2.2" />
+  <link rel="stylesheet" href="styles.css?v=3.0" />
 </head>
 <body>
   <main class="experience" id="experience">
@@ -18,14 +18,14 @@
       <div class="backdrop-glow glow-two"></div>
     </div>
 
-    <canvas id="flowerCanvas" role="img" aria-label="Three sunflowers in a bouquet, opening in warm evening light and swaying in a gentle breeze"></canvas>
+    <canvas id="flowerCanvas" role="img" aria-label="A sunflower field at golden hour stretching to distant hills; three sunflowers in front open in the evening light while butterflies drift between the flowers"></canvas>
 
     <div class="lens" aria-hidden="true">
       <div class="lens-vignette"></div>
       <div class="lens-grain"></div>
     </div>
 
-    <p class="webgl-fallback" role="status"><span id="fallbackText">Your browser couldn't start 3D graphics, so the living bouquet can't bloom here.<br />Try a recent version of Chrome, Edge, Firefox or Safari.</span><small id="fallbackDetail"></small></p>
+    <p class="webgl-fallback" role="status"><span id="fallbackText">Your browser couldn't start 3D graphics, so the sunflower field can't bloom here.<br />Try a recent version of Chrome, Edge, Firefox or Safari.</span><small id="fallbackDetail"></small></p>
 
     <header class="topline" aria-hidden="true">
       <span class="topline-mark">BOTANICAL STUDY <i>№ 001</i></span>
@@ -60,12 +60,12 @@
       window.__sunflowerBootFail = fail;
       setTimeout(function () {
         if (!document.body.classList.contains('is-ready') && !document.body.classList.contains('no-webgl') && !document.body.classList.contains('boot-failed')) {
-          fail('The 3D bouquet didn\'t load.', 'Check your connection, then refresh with Ctrl+Shift+R (Cmd+Shift+R on a Mac). The browser console has details.');
+          fail('The 3D sunflower field didn\'t load.', 'Check your connection, then refresh with Ctrl+Shift+R (Cmd+Shift+R on a Mac). The browser console has details.');
         }
       }, 12000);
     })();
   </script>
   <!-- sunflower.bundle.js = script.js + Three.js r170, bundled (see README → Editing). -->
-  <script src="sunflower.bundle.js?v=2.2" onerror="window.__sunflowerBootFail && window.__sunflowerBootFail('The 3D bouquet couldn\'t be loaded.', 'sunflower.bundle.js is missing. Make sure it sits next to index.html, then refresh.')"></script>
+  <script src="sunflower.bundle.js?v=3.0" onerror="window.__sunflowerBootFail && window.__sunflowerBootFail('The 3D sunflower field couldn\'t be loaded.', 'sunflower.bundle.js is missing. Make sure it sits next to index.html, then refresh.')"></script>
 </body>
 </html>

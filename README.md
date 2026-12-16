@@ -1,35 +1,25 @@
-# For You Jasmine 🌻 — Living 3D Sunflowers
+# For You Jasmine 🌻 — A Living Sunflower Field
 
-A cinematic, real-time 3D sunflower bouquet for GitHub Pages: three procedural sunflowers that bloom on arrival, sway in a physically driven breeze, and glow in low golden-hour light.
+A cinematic, real-time 3D sunflower field at golden hour. Three detailed sunflowers in front open as the page loads, hundreds more stretch away to hazy hills, and butterflies drift between the flowers and land on them to bask.
 
 ## What's in the scene
 
-**Flowers**
-- **Petals (ray florets):** 55 per head (34 + 21, two whorls, as in real sunflowers). Every petal is shaped on the GPU from its own parameters: outline, asymmetry, cupped edges, longitudinal grooves, tip curl, twist, flutter and bloom angle. Normals are rebuilt each frame, so lighting stays correct while petals move.
-- **Seed disc:** up to 2,100 instanced florets in Fibonacci phyllotaxis. Green buds sit in the centre, dark seeds through the middle, and a ring of pollen-tipped disc florets leans outward at the rim. Seeds vary in size, height, rotation and colour, and vertex colours darken the crevices between them.
-- **Back of the head:** a green receptacle and three overlapping whorls of pointed bracts, visible between petals and on the side-facing heads.
-- **Leaves:** large ovate blades with serrated, ruffled margins, a folded midrib, a quilted surface between the side veins, painted venation and a paler underside. Each leaf hangs from a petiole.
-- **Stems:** tapered, slightly irregular tubes that thicken into the neck, with fine striations and a soft "hairy" sheen.
+**The field**
+- **Three hero sunflowers** in the foreground:
+  - 55 GPU-shaped petals per head and a disc of up to 2,100 seeds in a Fibonacci spiral.
+  - Bracts on the back of each head, and leaves with serrated, ribbed surfaces.
+  - Stems that taper and thicken into the neck.
+  - Soft shadows and translucency, so backlit petals and leaves glow.
+- **About 530 field sunflowers** (about 290 on phones). Each is drawn from shared geometry and animated entirely on the GPU, in a single draw call per part. They use the same wind model as the hero flowers, so a gust visibly ripples across the whole field.
+- **Golden-hour sky:** a low sun, long thin clouds lit gold, faint rays, and a hazy line of distant hills. The horizon haze matches the scene's fog exactly, so the field fades seamlessly into the distance.
 
-**Light and materials**
-- A low golden sun with soft shadows, so petals shade each other and stems shade leaves.
-- A generated sky environment (pre-filtered once with PMREM) provides warm bounce and sky fill.
-- Thin-surface translucency makes backlit petals and leaves glow as sunlight passes through them.
-- Velvet-like sheen on petals, matte leaves, and slightly glossy seeds. Khronos *Neutral* tone mapping keeps the yellows true instead of drifting orange.
-- A painterly out-of-focus background (foliage masses, sun haze, soft bokeh discs) and a light vignette and grain over the canvas.
-
-**Motion**
-- **Opening sequence:** the heads start as nodding buds capped with bracts, then lift and unfold one after another while the camera slowly dollies in. It takes about 5 seconds.
-- **Wind field:** continuous ambient turbulence plus occasional gusts. Each gust front travels across the bouquet from left to right, so the flowers react in turn.
-- **Damped springs:**
-  - Stems bend like loaded cantilevers.
-  - Heads lag behind the stem and whip slightly.
-  - Leaves flap and twist at their own frequencies.
-  - Petals and leaf surfaces flutter on the GPU.
-  - The head and leaves follow the stem exactly as it bends.
-- **Pollen:** motes drift with the air. Their size and softness follow a depth-of-field model, so motes near the flowers stay crisp and the rest soften into bokeh. Now and then one catches the sunlight.
-- **SEND A BREEZE:** sends a strong gust through the bouquet. Stems bend and recover, heads turn, leaves and petals respond, pollen speeds up, and everything settles back into the ambient wind.
-- **Pointer parallax:** a small camera shift on mouse movement (not on touch screens).
+**Life and motion**
+- **Opening:** the whole field starts with heads bowed. They lift in a wave from front to back while the three hero flowers unfold and the camera slowly moves in.
+- **Butterflies** in four kinds: orange with black veins and a dotted border, white with charcoal tips, sulphur yellow, and small blue. They flutter on wandering paths, land on the hero flowers, slowly open and close their wings to bask, then fly off. Their wings cast shadows and glow when backlit.
+- **Wind:** a constant gentle flow with occasional gusts. Damped springs move the hero stems, heads and leaves.
+- **SEND A BREEZE:** sends a gust across the field from left to right. Flowers bend in turn, pollen speeds up, and any butterflies resting on the flowers take off.
+- **Pollen:** motes drift on the breeze, with depth-of-field bokeh.
+- **Pointer parallax:** a small camera shift on mouse movement.
 
 ## Technology
 
@@ -69,13 +59,13 @@ Then bump the `?v=` number on the bundle and stylesheet links in `index.html`, s
 
 ## Performance and accessibility
 
-- Petals, seeds, florets and bracts use instancing, so each frame takes about 50 draw calls in total.
+- Petals, seeds, florets, bracts, butterflies and the whole field use instancing, so each frame takes about 55 draw calls in total.
 - Geometry and materials are shared where possible, and the animation loop makes no per-frame allocations.
 - The springs use fixed sub-steps, so motion stays stable at any frame rate.
-- **Quality tiers:** phones, small screens and low-core devices get fewer seeds, lighter meshes, a 1024 px shadow map and a lower pixel-ratio cap. If frame times stay high after the intro, the pixel ratio drops automatically.
+- **Quality tiers:** phones, small screens and low-core devices get a sparser field, fewer butterflies and seeds, lighter meshes, a 1024 px shadow map and a lower pixel-ratio cap. If frame times stay high after the intro, the pixel ratio drops automatically.
 - Rendering pauses when the tab is hidden and resumes cleanly. WebGL context loss is handled.
 - On resize, the camera reframes the bouquet. Portrait screens get a taller arrangement, and the old geometry is disposed of before the new one is built.
-- `prefers-reduced-motion` skips the opening sequence and camera move. It also slows the wind to gentle, low-amplitude motion and stops automatic gusts.
+- `prefers-reduced-motion` skips the opening sequence and camera move. It also slows the wind to gentle, low-amplitude motion, stops automatic gusts, and keeps the butterflies resting on the flowers.
 - Without WebGL2, a short message appears and the dedication still shows.
 
 ### Testing hook

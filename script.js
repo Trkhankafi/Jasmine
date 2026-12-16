@@ -193,6 +193,7 @@ function main() {
       if (o.colorFragment) fs = fs.replace('#include <color_fragment>', `#include <color_fragment>\n${o.colorFragment}`);
       if (o.roughnessFragment) fs = fs.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${o.roughnessFragment}`);
       if (o.translucent) fs = fs.replace('#include <lights_fragment_end>', TRANSLUCENCY);
+      if (o.fragmentMain) fs = fs.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${o.fragmentMain}`);
       shader.vertexShader = vs;
       shader.fragmentShader = fs;
     };
@@ -728,14 +729,14 @@ function main() {
 
   const LAYOUTS = {
     wide: [
-      { head: [-2.05, 0.42, -0.5], base: [-0.2, -0.1], scale: 0.9, yaw: -0.4, pitch: 0.06, roll: -0.12, seed: 11, order: 1, leafSide: -1 },
-      { head: [0.08, 1.24, 0.32], base: [0.02, 0.12], scale: 1.0, yaw: 0.05, pitch: 0.14, roll: 0.04, seed: 23, order: 0, leafSide: 1 },
-      { head: [2.05, 0.6, -0.42], base: [0.22, -0.05], scale: 0.93, yaw: 0.42, pitch: 0.05, roll: 0.12, seed: 37, order: 2, leafSide: 1 }
+      { head: [-2.05, 0.42, -0.5], base: [-1.8, -0.65], scale: 0.9, yaw: -0.36, pitch: -0.06, roll: -0.12, seed: 11, order: 1, leafSide: -1 },
+      { head: [0.08, 1.24, 0.32], base: [0.12, 0.15], scale: 1.0, yaw: 0.05, pitch: -0.02, roll: 0.04, seed: 23, order: 0, leafSide: 1 },
+      { head: [2.05, 0.6, -0.42], base: [1.82, -0.55], scale: 0.93, yaw: 0.38, pitch: -0.08, roll: 0.12, seed: 37, order: 2, leafSide: 1 }
     ],
     tall: [
-      { head: [-1.18, 0.75, -0.5], base: [-0.15, -0.1], scale: 0.86, yaw: -0.34, pitch: 0.06, roll: -0.1, seed: 11, order: 1, leafSide: -1 },
-      { head: [0.14, 2.75, 0.3], base: [0.02, 0.12], scale: 0.96, yaw: 0.05, pitch: 0.14, roll: 0.04, seed: 23, order: 0, leafSide: 1 },
-      { head: [1.22, -0.95, -0.36], base: [0.16, -0.05], scale: 0.88, yaw: 0.38, pitch: 0.04, roll: 0.1, seed: 37, order: 2, leafSide: 1 }
+      { head: [-1.18, 0.75, -0.5], base: [-1.0, -0.65], scale: 0.86, yaw: -0.3, pitch: -0.06, roll: -0.1, seed: 11, order: 1, leafSide: -1 },
+      { head: [0.14, 2.75, 0.3], base: [0.16, 0.15], scale: 0.96, yaw: 0.05, pitch: -0.02, roll: 0.04, seed: 23, order: 0, leafSide: 1 },
+      { head: [1.22, -0.95, -0.36], base: [1.06, -0.5], scale: 0.88, yaw: 0.34, pitch: -0.08, roll: 0.1, seed: 37, order: 2, leafSide: 1 }
     ]
   };
   const HEAD_RADIUS = 1.58;
@@ -749,6 +750,7 @@ function main() {
   let flowers = [];
   let layoutKey = '';
   let baseY = -4.6;
+  let fieldCount = 0;
 
   function disposeBouquet() {
     bouquet.traverse((obj) => {
@@ -869,6 +871,21 @@ function main() {
         worldX: cfg.head[0]
       });
     });
+
+    const fieldGroup = new THREE.Group();
+    bouquet.add(fieldGroup);
+    fieldCount = buildField(fieldGroup);
+    ground.position.y = baseY;
+    bouquet.updateMatrixWorld(true);
+
+    let xmin = Infinity; let xmax = -Infinity; let ymin = Infinity; let ymax = -Infinity;
+    for (const c of layout) {
+      const r = HEAD_RADIUS * c.scale;
+      xmin = Math.min(xmin, c.head[0] - r); xmax = Math.max(xmax, c.head[0] + r);
+      ymin = Math.min(ymin, c.head[1] - r); ymax = Math.max(ymax, c.head[1] + r);
+    }
+    Object.assign(butterflyBounds, { xmin: xmin - 0.4, xmax: xmax + 0.4, ymin: ymin - 0.3, ymax: ymax + 1.1, zmin: -2.2, zmax: 2.6 });
+    for (const b of butterflies) if (b.land) b.land.index = Math.min(b.land.index, flowers.length - 1);
   }
 
   /* ------------------------------------------------------------------------ */
@@ -893,7 +910,7 @@ function main() {
     // bouquet plus any gust fronts travelling from left to right.
     sample(x, t) {
       let s = this.ambient(t - (x + 6) / 2.5);
-      for (const g of this.gusts) s += g.amp * this.envelope(t - g.t0 - (x - g.x0) / g.speed, g);
+      for (const g of this.gusts) s += g.amp * this.envelope(t - g.t0 - (x - g.x0) / g.speed, g) * smoothstep(g.x0 - 14, g.x0, x);
       return s;
     },
     gust(t, amp, user = false) {
@@ -919,13 +936,518 @@ function main() {
   };
 
   /* ------------------------------------------------------------------------ */
+  /* 5b. The field — hundreds of sunflowers to the horizon, animated on the   */
+  /*     GPU with the same wind model (ambient flow + travelling gusts)       */
+  /* ------------------------------------------------------------------------ */
+
+  const fogColor = new THREE.Color('#c88b52');
+  scene.fog = new THREE.Fog(fogColor, 26, 140);
+  const fogOut = fogColor.clone().convertLinearToSRGB();
+
+  const gustA = Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 1));
+  const gustB = Array.from({ length: 6 }, () => new THREE.Vector2(1, 1));
+  const fieldUniforms = {
+    uTime: shared.uTime, uMotion: { value: 1 }, uWindDir: { value: wind.dir },
+    uGustA: { value: gustA }, uGustB: { value: gustB },
+    uGround: { value: -4.6 }, uIntro: { value: reducedMotion ? 100 : 0 },
+    uTranslucency: { value: 0.85 }, uTransTint: { value: new THREE.Vector3(1.05, 0.9, 0.45) }
+  };
+
+  // GLSL twin of wind.sample(): identical noise and gust envelopes.
+  const GLSL_FIELD = `
+    uniform float uTime; uniform float uMotion; uniform vec3 uWindDir;
+    uniform vec4 uGustA[6]; uniform vec2 uGustB[6];
+    uniform float uGround; uniform float uIntro;
+    attribute vec4 aRoot;   // x, z, head height (world y), scale
+    attribute vec4 aMeta;   // yaw, pitch, seed, wake-up delay
+    float wh1(float n){ return fract(sin(n * 127.1 + 311.7) * 43758.5453); }
+    float wn1(float x){ float i = floor(x); float f = fract(x); float u = f * f * (3.0 - 2.0 * f); return mix(wh1(i), wh1(i + 1.0), u) * 2.0 - 1.0; }
+    float wfbm(float x){ return wn1(x) * 0.6 + wn1(x * 2.13 + 17.3) * 0.28 + wn1(x * 4.37 + 41.1) * 0.12; }
+    float gustEnv(float tau, vec2 ad){ if (tau < 0.0) return 0.0; if (tau < ad.x) return smoothstep(0.0, ad.x, tau); return exp(-(tau - ad.x) / ad.y); }
+    float windAt(float x, float t){
+      float ta = t - (x + 6.0) / 2.5;
+      float s = 0.3 + 0.13 * wfbm(ta * 0.085) + 0.07 * wfbm(ta * 0.29 + 11.0);
+      for (int i = 0; i < 6; i++) {
+        vec4 g = uGustA[i];
+        s += g.y * gustEnv(t - g.x - (x - g.z) / g.w, uGustB[i]) * smoothstep(g.z - 14.0, g.z, x);
+      }
+      return s * uMotion;
+    }
+    vec2 fieldBend(float s, float H, out float w){
+      w = windAt(aRoot.x, uTime - 0.3);
+      float F = w * abs(w);
+      float sd = aMeta.z;
+      float sway = sin(uTime * (1.7 + sd * 0.9) + sd * 40.0) * 0.07 * (0.25 + w);
+      vec2 b = uWindDir.xz * (0.27 * F * (H / 5.6) + sway);
+      b += vec2(wfbm(uTime * 0.6 + sd * 57.0), wfbm(uTime * 0.55 + sd * 57.0 + 9.0)) * 0.09 * (0.25 + w);
+      return b * (s * s * (3.0 - s) * 0.5);
+    }
+    vec3 fRotY(vec3 v, float a){ float c = cos(a); float s = sin(a); return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z); }
+    vec3 fRotZ(vec3 v, float a){ float c = cos(a); float s = sin(a); return vec3(c * v.x - s * v.y, s * v.x + c * v.y, v.z); }
+    vec3 fRotX(vec3 v, float a){ float c = cos(a); float s = sin(a); return vec3(v.x, c * v.y - s * v.z, s * v.y + c * v.z); }`;
+
+  const fieldBodyMaterial = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.74, side: THREE.DoubleSide, envMapIntensity: 0.6 }), {
+    key: 'field-body-v1',
+    uniforms: fieldUniforms,
+    vertexPars: `${GLSL_FIELD}\n attribute vec2 aAttach;`,
+    beginNormal: 'objectNormal = fRotY(objectNormal, aMeta.x);',
+    beginVertex: `
+      float fH = aRoot.z - uGround;
+      float fw; vec2 fb = fieldBend(aAttach.x, fH, fw);
+      vec3 fp = fRotY(position * aRoot.w, aMeta.x);
+      fp.y += aAttach.x * fH;
+      fp.y += aAttach.y * aAttach.y * sin(uTime * 2.7 + aMeta.z * 31.0 + aAttach.y * 3.0) * 0.07 * (0.3 + fw) * aRoot.w;
+      fp.xz += fb; fp.y -= 0.5 * dot(fb, fb) / fH * aAttach.x;
+      transformed = fp + vec3(aRoot.x, uGround, aRoot.y);`,
+    translucent: true
+  });
+
+  const fieldHeadMaterial = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.58, side: THREE.DoubleSide, envMapIntensity: 0.7 }), {
+    key: 'field-head-v1',
+    uniforms: fieldUniforms,
+    vertexPars: `${GLSL_FIELD}\n attribute float aPart; varying float vPart; varying vec2 vUvF;`,
+    beginNormal: `
+      float fLift = clamp((uIntro - aMeta.w) / 2.6, 0.0, 1.0);
+      fLift = fLift * fLift * (3.0 - 2.0 * fLift);
+      float fPitch = aMeta.y + (1.0 - fLift) * 1.15;
+      float fH0 = aRoot.z - uGround; float fw0; vec2 fb0 = fieldBend(1.0, fH0, fw0);
+      float fTip = -fb0.x * 0.5;
+      objectNormal = fRotZ(fRotY(fRotX(objectNormal, fPitch), aMeta.x), fTip);
+      vPart = aPart; vUvF = uv;`,
+    beginVertex: `
+      float fH = fH0; float fw = fw0; vec2 fb = fb0;
+      vec3 lp = position;
+      if (aPart < 0.5) {
+        float rr = length(lp.xy);
+        lp.xy *= mix(0.5, 1.0, fLift);
+        lp.z += (1.0 - fLift) * 0.55 * rr;
+        lp.z += sin(uTime * 2.6 + aMeta.z * 50.0 + rr * 4.0 + atan(lp.y, lp.x) * 3.0) * 0.02 * (0.2 + fw) * rr;
+      }
+      vec3 fp = fRotX(lp * aRoot.w, fPitch);
+      fp.z += 0.12 * aRoot.w;
+      fp = fRotZ(fRotY(fp, aMeta.x), fTip);
+      fp.y += fH; fp.xz += fb; fp.y -= 0.5 * dot(fb, fb) / fH;
+      transformed = fp + vec3(aRoot.x, uGround, aRoot.y);`,
+    fragmentPars: `${GLSL_HASH}\n varying float vPart; varying vec2 vUvF;`,
+    colorFragment: `
+      if (vPart < 0.5) {
+        diffuseColor.rgb *= 0.9 + 0.16 * vnoise(vUvF * vec2(9.0, 3.0));
+      } else if (vPart < 1.5) {
+        float dr = length(vUvF); float da = atan(vUvF.y, vUvF.x);
+        float s1 = da / 6.2831 * 21.0 + dr * 13.0; float s2 = da / 6.2831 * 34.0 - dr * 21.0;
+        float cell = max(abs(fract(s1) - 0.5), abs(fract(s2) - 0.5));
+        float id = hash12(floor(vec2(s1, s2)));
+        vec3 dc = mix(vec3(0.15, 0.14, 0.035), vec3(0.06, 0.032, 0.014), smoothstep(0.1, 0.35, dr));
+        dc = mix(dc, vec3(0.62, 0.34, 0.05), smoothstep(0.74, 0.86, dr) * (0.55 + 0.45 * id));
+        dc *= mix(1.0, 0.45, smoothstep(0.3, 0.5, cell));
+        dc *= 0.8 + 0.4 * hash12(floor(vec2(s1, s2)) + 3.0);
+        diffuseColor.rgb = dc;
+      }`,
+    translucent: true
+  });
+
+  // Tiny geometry merger: transforms parts and appends a custom attribute.
+  function makeBuilder() {
+    const b = { pos: [], nrm: [], col: [], uv: [], ex: [], idx: [] };
+    const nm = new THREE.Matrix3(); const v = new THREE.Vector3();
+    b.add = (g, matrix, extra, color) => {
+      const start = b.pos.length / 3;
+      const p = g.attributes.position; const n = g.attributes.normal; const c = g.attributes.color; const u = g.attributes.uv;
+      nm.getNormalMatrix(matrix);
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i);
+        b.ex.push(...extra(v, i));
+        v.applyMatrix4(matrix); b.pos.push(v.x, v.y, v.z);
+        v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize(); b.nrm.push(v.x, v.y, v.z);
+        if (c) b.col.push(c.getX(i), c.getY(i), c.getZ(i)); else b.col.push(color.r, color.g, color.b);
+        if (u) b.uv.push(u.getX(i), u.getY(i)); else b.uv.push(0, 0);
+      }
+      if (g.index) for (let i = 0; i < g.index.count; i++) b.idx.push(start + g.index.getX(i));
+      else for (let i = 0; i < p.count; i++) b.idx.push(start + i);
+    };
+    b.build = (name, size) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(b.nrm, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
+      g.setAttribute(name, new THREE.Float32BufferAttribute(b.ex, size));
+      g.setIndex(b.idx);
+      return g;
+    };
+    return b;
+  }
+
+  const fieldHeadBase = (() => {
+    const b = makeBuilder(); const R = 0.62; const white = new THREE.Color(1, 1, 1);
+    const m = new THREE.Matrix4(); const mT = new THREE.Matrix4(); const mY = new THREE.Matrix4();
+    const mS = new THREE.Matrix4(); const mX = new THREE.Matrix4().makeRotationX(Math.PI / 2);
+    const rows = Q.tier === 'low' ? 3 : 4;
+    const variants = [0, 1, 2, 3].map((k) => bladeGeometry({
+      L: 0.95, W: 0.3, rows, cols: 2, widest: 0.42, fullness: 0.62, teeth: 0, toothDepth: 0,
+      fold: 0.3, arch: 0.05, droop: 0.14 + k * 0.04, ruffle: 0, asym: (k - 1.5) * 0.04, seed: 300 + k,
+      colors: ['#c2700e', '#f4b51a', '#ffd23e', '#f4b51a']
+    }));
+    const rnd = mulberry32(77);
+    for (const ring of [{ n: 21, r: R * 0.97, z: -0.03, tilt: 0.1 }, { n: 13, r: R * 0.92, z: 0.0, tilt: 0.3 }]) {
+      for (let i = 0; i < ring.n; i++) {
+        const th = (i / ring.n) * TAU + ring.tilt * 2 + (rnd() - 0.5) * 0.08;
+        const sc = 0.88 + rnd() * 0.22;
+        m.makeRotationZ(th).multiply(mT.makeTranslation(ring.r, 0, ring.z))
+          .multiply(mY.makeRotationY(-(ring.tilt + rnd() * 0.15))).multiply(mS.makeScale(sc, 1, sc)).multiply(mX);
+        b.add(variants[i % 4], m, () => [0], white);
+      }
+    }
+    // Seed disc: a domed polar grid; the spiral pattern is drawn in the shader.
+    const segs = 24; const ringsN = 4;
+    const pos = [0, 0, discSurface(0)]; const uvs = [0, 0]; const idx = [];
+    for (let r = 1; r <= ringsN; r++) {
+      for (let k = 0; k < segs; k++) {
+        const rn = r / ringsN; const a = (k / segs) * TAU;
+        const x = Math.cos(a) * rn * R; const y = Math.sin(a) * rn * R;
+        pos.push(x, y, discSurface(rn)); uvs.push(x / R, y / R);
+      }
+    }
+    for (let k = 0; k < segs; k++) idx.push(0, 1 + k, 1 + ((k + 1) % segs));
+    for (let r = 2; r <= ringsN; r++) {
+      for (let k = 0; k < segs; k++) {
+        const a = 1 + (r - 2) * segs + k; const bb = 1 + (r - 2) * segs + ((k + 1) % segs);
+        const c = 1 + (r - 1) * segs + k; const d = 1 + (r - 1) * segs + ((k + 1) % segs);
+        idx.push(a, c, d, a, d, bb);
+      }
+    }
+    const disc = new THREE.BufferGeometry();
+    disc.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    disc.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    disc.setIndex(idx);
+    disc.computeVertexNormals();
+    b.add(disc, m.identity(), () => [1], white);
+    const back = new THREE.SphereGeometry(R * 1.04, 20, 5, 0, TAU, Math.PI / 2, Math.PI / 2);
+    back.rotateX(Math.PI / 2); back.scale(1, 1, 0.42); back.translate(0, 0, -0.03);
+    b.add(back, m.identity(), () => [2], new THREE.Color('#3a5a22'));
+    const g = b.build('aPart', 1);
+    variants.forEach((v) => v.dispose()); disc.dispose(); back.dispose();
+    return g;
+  })();
+
+  const fieldBodyBase = (() => {
+    const b = makeBuilder(); const m = new THREE.Matrix4(); const mZ = new THREE.Matrix4(); const mT = new THREE.Matrix4(); const mS = new THREE.Matrix4();
+    const seg = 8; const rad = 6; const pos = []; const nrm = []; const col = []; const tf = []; const idx = [];
+    const cBase = new THREE.Color('#47502a'); const cTop = new THREE.Color('#5b7f31');
+    for (let i = 0; i <= seg; i++) {
+      const t = i / seg; const r = lerp(0.075, 0.046, t); const neck = 0.1 * smoothstep(0.85, 1, t);
+      tmpColor.copy(cBase).lerp(cTop, t);
+      for (let j = 0; j <= rad; j++) {
+        const a = (j / rad) * TAU;
+        pos.push(Math.cos(a) * r, 0, Math.sin(a) * r + neck); nrm.push(Math.cos(a), 0, Math.sin(a));
+        col.push(tmpColor.r, tmpColor.g, tmpColor.b); tf.push(t);
+      }
+    }
+    for (let i = 0; i < seg; i++) for (let j = 0; j < rad; j++) { const a = i * (rad + 1) + j; const c = a + rad + 1; idx.push(a, c, a + 1, c, c + 1, a + 1); }
+    const stem = new THREE.BufferGeometry();
+    stem.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    stem.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+    stem.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    stem.setIndex(idx);
+    b.add(stem, m.identity(), (v, i) => [tf[i], 0]);
+    const leafGeos = [0, 1].map((k) => bladeGeometry({
+      L: 1.25, W: 1.0, rows: Q.tier === 'low' ? 6 : 8, cols: 4, widest: 0.5, fullness: 0.7, teeth: 0, toothDepth: 0,
+      fold: 0.32, arch: 0.08, droop: 0.42 + k * 0.1, ruffle: 0.01, asym: k ? 0.03 : -0.03, seed: 500 + k,
+      colors: ['#24461a', '#376727', '#4e7a2d', '#6c8a36']
+    }));
+    [[0.2, 1.2, 0.5, 1.25], [0.34, 3.6, 0.42, 1.18], [0.48, 0.3, 0.38, 1.05], [0.63, 2.4, 0.45, 0.85]].forEach(([frac, az, el, sc], k) => {
+      m.makeRotationY(az).multiply(mZ.makeRotationZ(el)).multiply(mT.makeTranslation(0.03, 0, 0)).multiply(mS.makeScale(sc, sc, sc));
+      b.add(leafGeos[k % 2], m, (v) => [frac, v.x / 1.25]);
+    });
+    const g = b.build('aAttach', 2);
+    stem.dispose(); leafGeos.forEach((l) => l.dispose());
+    return g;
+  })();
+
+  function buildField(group) {
+    const rnd = mulberry32(4242);
+    const roots = []; const metas = [];
+    const aspect = camera.aspect;
+    const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const camX = cameraRest.x; const camZ = cameraRest.z;
+    const density = Q.tier === 'low' ? 1.35 : 1;
+    let xEdge = 0;
+    for (const c of LAYOUTS[layoutKey]) xEdge = Math.max(xEdge, Math.abs(c.head[0]) + HEAD_RADIUS * c.scale);
+    const push = (x, z) => {
+      const d = Math.hypot(x - camX, z - camZ);
+      const toward = Math.atan2(camX - x, camZ - z);
+      roots.push(x, z, layoutKey === 'tall' ? lerp(-2.6, 2.3, rnd()) : lerp(-0.35, 1.55, rnd()), 0.78 + rnd() * 0.3);
+      metas.push(toward * 0.55 + (rnd() - 0.5) * 0.7, 0.05 + rnd() * 0.35, rnd(), 0.6 + Math.min(d, 90) * 0.025 + rnd() * 0.9);
+    };
+    for (let z = -2.9; z > -150;) {
+      const d = camZ - z;
+      const sp = 2.35 * density * Math.pow(d / 14, 0.3);
+      const half = d * tanH * aspect * 1.1 + 3;
+      for (let x = camX - half; x <= camX + half; x += sp) push(x + (rnd() - 0.5) * sp * 0.6, z + (rnd() - 0.5) * sp * 0.5);
+      z -= sp * 0.85;
+    }
+    // A few flowers flanking the main three, close to the lens.
+    for (let z = -2.4; z < 1.5; z += 2.7 * density) {
+      for (const side of [-1, 1]) push(side * (xEdge + 2.2 + rnd() * 1.2), z + (rnd() - 0.5));
+    }
+    const n = roots.length / 4;
+    const aRoot = new THREE.InstancedBufferAttribute(new Float32Array(roots), 4);
+    const aMeta = new THREE.InstancedBufferAttribute(new Float32Array(metas), 4);
+    for (const [base, mat] of [[fieldBodyBase, fieldBodyMaterial], [fieldHeadBase, fieldHeadMaterial]]) {
+      const geo = new THREE.InstancedBufferGeometry().copy(base);
+      geo.setAttribute('aRoot', aRoot);
+      geo.setAttribute('aMeta', aMeta);
+      geo.instanceCount = n;
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+    fieldUniforms.uGround.value = baseY;
+    return n;
+  }
+
+  // Ground between the rows: dark soil and low weeds, lost in the haze.
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(800, 800).rotateX(-Math.PI / 2),
+    patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }), {
+      key: 'ground-v1', uniforms: {},
+      vertexPars: 'varying vec2 vGround;',
+      beginVertex: 'vGround = (modelMatrix * vec4(transformed, 1.0)).xz;',
+      fragmentPars: `${GLSL_HASH} varying vec2 vGround;`,
+      colorFragment: `
+        float gn = vnoise(vGround * 1.3) * 0.6 + vnoise(vGround * 5.0) * 0.4;
+        diffuseColor.rgb = mix(vec3(0.034, 0.026, 0.015), vec3(0.04, 0.066, 0.02), gn);`
+    })
+  );
+  ground.position.set(0, -4.6, -320);
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  /* ------------------------------------------------------------------------ */
+  /* 5c. Butterflies — flutter, wander, land on the flowers and bask          */
+  /* ------------------------------------------------------------------------ */
+
+  const butterflies = [];
+  const butterflyBounds = { xmin: -5, xmax: 5, ymin: -1, ymax: 3, zmin: -2.2, zmax: 2.6 };
+  // Wing outline in wing space: hinge at x = 0, span along +x, forewing toward +z.
+  const WING_MASK = `
+    float wingMask(vec2 uv){
+      vec2 p = vec2(uv.x, (uv.y - 0.5) * 1.2);
+      vec2 f = p - vec2(0.46, 0.2);
+      f = vec2(0.9 * f.x + 0.435 * f.y, -0.435 * f.x + 0.9 * f.y);
+      float df = length(f / vec2(0.5, 0.27));
+      float dh = length((p - vec2(0.3, -0.2)) / vec2(0.33, 0.3));
+      float db = length((p - vec2(0.07, 0.0)) / vec2(0.13, 0.24));
+      return min(min(df, dh), db);
+    }`;
+  const wingMaterial = patch(new THREE.MeshStandardMaterial({ roughness: 0.5, side: THREE.DoubleSide, envMapIntensity: 1.1, alphaToCoverage: true }), {
+    key: 'wing-v1',
+    uniforms: { uTranslucency: { value: 1.8 }, uTransTint: { value: new THREE.Vector3(1.0, 0.92, 0.75) } },
+    vertexPars: 'attribute float aSpecies; varying float vSpecies; varying vec2 vWingUv;',
+    beginVertex: 'vSpecies = aSpecies; vWingUv = uv;',
+    fragmentPars: `${WING_MASK} varying float vSpecies; varying vec2 vWingUv;`,
+    colorFragment: `
+      float wd = wingMask(vWingUv);
+      if (wd > 1.0) discard;
+      vec2 wp = vec2(vWingUv.x, (vWingUv.y - 0.5) * 1.2);
+      float wr = length(wp); float wa = atan(wp.y, wp.x);
+      float vein = smoothstep(0.13, 0.0, abs(sin(wa * 8.0 + wr * 2.0))) * smoothstep(0.08, 0.25, wr);
+      float border = smoothstep(0.8, 0.9, wd);
+      float dots = smoothstep(0.3, 0.12, abs(fract(wa * 6.0 + wr * 3.0) - 0.5)) * smoothstep(0.85, 0.88, wd) * (1.0 - smoothstep(0.93, 0.97, wd));
+      vec3 wc;
+      int sp = int(vSpecies + 0.5);
+      if (sp == 0) {            // orange with black veins and a dotted black border
+        wc = mix(vec3(0.82, 0.22, 0.012), vec3(0.95, 0.42, 0.04), smoothstep(0.1, 0.6, wr));
+        wc = mix(wc, vec3(0.012, 0.01, 0.008), max(vein * 0.85, border));
+        wc = mix(wc, vec3(0.9), dots);
+      } else if (sp == 1) {     // white with charcoal tips
+        wc = vec3(0.86, 0.85, 0.78) * mix(0.72, 1.0, smoothstep(0.0, 0.22, wr));
+        wc = mix(wc, vec3(0.03), smoothstep(0.2, 0.08, length(wp - vec2(0.86, 0.36))));
+        wc = mix(wc, vec3(0.03), smoothstep(0.05, 0.03, length(wp - vec2(0.55, 0.16))));
+        wc = mix(wc, wc * 0.85, vein * 0.3);
+      } else if (sp == 2) {     // pale sulphur yellow with an orange spot
+        wc = vec3(0.85, 0.78, 0.25);
+        wc = mix(wc, vec3(0.9, 0.42, 0.05), smoothstep(0.045, 0.03, length(wp - vec2(0.5, 0.16))));
+        wc = mix(wc, wc * 0.8, vein * 0.4);
+      } else {                  // small blue with a dark edge and white fringe
+        wc = mix(vec3(0.16, 0.22, 0.7), vec3(0.3, 0.42, 0.95), smoothstep(0.05, 0.5, wr));
+        wc = mix(wc, vec3(0.04, 0.04, 0.06), smoothstep(0.86, 0.93, wd));
+        wc = mix(wc, vec3(0.85), smoothstep(0.95, 0.99, wd));
+        wc = mix(wc, wc * 0.7, vein * 0.3);
+      }
+      diffuseColor.rgb = wc * 1.15;
+      diffuseColor.a = 1.0 - smoothstep(0.95, 1.0, wd);`,
+    translucent: true
+  });
+  const wingDepth = patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }), {
+    key: 'wing-depth-v1', uniforms: {},
+    vertexPars: 'varying vec2 vWingUv;', beginVertex: 'vWingUv = uv;',
+    fragmentPars: `${WING_MASK} varying vec2 vWingUv;`,
+    fragmentMain: 'if (wingMask(vWingUv) > 1.0) discard;'
+  });
+
+  const butterflyCount = reducedMotion ? 3 : (Q.tier === 'low' ? 4 : 7);
+  const wingGeo = new THREE.PlaneGeometry(1, 1.2, 8, 8);
+  wingGeo.translate(0.5, 0, 0);
+  wingGeo.rotateX(Math.PI / 2);
+  {
+    const wp = wingGeo.attributes.position;
+    for (let i = 0; i < wp.count; i++) wp.setY(i, 0.07 * wp.getX(i) ** 2 - 0.03 * wp.getZ(i) ** 2);
+    wingGeo.computeVertexNormals();
+  }
+  const speciesAttr = new THREE.InstancedBufferAttribute(new Float32Array(butterflyCount * 2), 1);
+  wingGeo.setAttribute('aSpecies', speciesAttr);
+  const wings = new THREE.InstancedMesh(wingGeo, wingMaterial, butterflyCount * 2);
+  wings.customDepthMaterial = wingDepth;
+  wings.castShadow = true;
+  wings.frustumCulled = false;
+  wings.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const bodyGeo = new THREE.CapsuleGeometry(0.019, 0.22, 4, 8);
+  bodyGeo.rotateX(Math.PI / 2);
+  const bodies = new THREE.InstancedMesh(bodyGeo, new THREE.MeshStandardMaterial({ color: new THREE.Color('#2a1d12'), roughness: 0.65 }), butterflyCount);
+  bodies.castShadow = true;
+  bodies.frustumCulled = false;
+  bodies.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  scene.add(wings, bodies);
+
+  const SPECIES = [0, 1, 2, 0, 3, 1, 0];
+  const SPECIES_SIZE = [1.1, 0.88, 0.9, 0.72];
+  for (let i = 0; i < butterflyCount; i++) {
+    const sp = SPECIES[i % SPECIES.length];
+    speciesAttr.setX(i * 2, sp); speciesAttr.setX(i * 2 + 1, sp);
+    butterflies.push({
+      sp, size: SPECIES_SIZE[sp] * (0.9 + Math.random() * 0.2),
+      pos: new THREE.Vector3(), vel: new THREE.Vector3(), fwd: new THREE.Vector3(0, 0, 1),
+      x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1),
+      state: 'wait', wakeAt: 3.4 + i * 0.9, target: new THREE.Vector3(), land: null,
+      timer: 0, phase: Math.random() * TAU, bank: 0, flap: 0, seed: Math.random() * 100, restAngle: 0
+    });
+  }
+
+  const bfM = new THREE.Matrix4(); const bfW = new THREE.Matrix4(); const bfR = new THREE.Matrix4(); const bfS = new THREE.Matrix4();
+  const bfT = new THREE.Vector3(); const bfN = new THREE.Vector3(); const bfQ = new THREE.Vector3();
+  const UP = new THREE.Vector3(0, 1, 0);
+
+  function bfWander(b) {
+    const B = butterflyBounds;
+    b.target.set(lerp(B.xmin, B.xmax, Math.random()), lerp(B.ymin, B.ymax, Math.random()), lerp(B.zmin, B.zmax, Math.random()));
+    b.land = null;
+    b.timer = 2.5 + Math.random() * 2.5;
+  }
+  function bfLandSomewhere(b) {
+    if (!flowers.length) { bfWander(b); return; }
+    const a = Math.random() * TAU; const r = 0.12 + Math.random() * 0.28;
+    b.land = { index: Math.floor(Math.random() * flowers.length), local: new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, discSurface(r / 0.62) + 0.035) };
+    b.restAngle = Math.random() * TAU;
+    b.timer = 12;
+  }
+  function bfPick(b) { if (Math.random() < 0.42) bfLandSomewhere(b); else bfWander(b); }
+  function landingPoint(b, out, normal) {
+    const head = flowers[b.land.index].headParts.head;
+    out.copy(b.land.local).applyMatrix4(head.matrixWorld);
+    if (normal) normal.set(0, 0, 1).transformDirection(head.matrixWorld);
+    return out;
+  }
+
+  function updateButterflies(dt) {
+    const t = simTime;
+    const windHere = wind.sample(0, simTime);
+    for (let i = 0; i < butterflies.length; i++) {
+      const b = butterflies[i];
+      if (b.state === 'wait') {
+        if (reducedMotion) {
+          bfLandSomewhere(b); b.state = 'rest'; b.timer = 1e9;
+        } else if (introTime > b.wakeAt) {
+          const side = i % 2 ? 1 : -1;
+          const B = butterflyBounds;
+          b.pos.set(side * (Math.max(-B.xmin, B.xmax) + 3), lerp(B.ymin, B.ymax, Math.random()), lerp(-1, 2, Math.random()));
+          b.vel.set(-side * 0.8, 0.2, 0);
+          b.fwd.copy(b.vel).normalize();
+          b.state = 'fly';
+          bfPick(b);
+        }
+      }
+
+      if (b.state === 'fly') {
+        if (b.land) landingPoint(b, b.target);
+        bfT.subVectors(b.target, b.pos);
+        const dist = bfT.length();
+        const near = b.land ? clamp01(dist / 1.2) : 1;
+        const speed = b.land ? 0.22 + 1.0 * near : 1.15;
+        bfT.multiplyScalar(speed / Math.max(dist, 1e-4));
+        bfT.x += noise1(t * 1.3 + b.seed) * 0.8 * near + (windHere - 0.3) * 0.5 * near;
+        bfT.y += noise1(t * 1.7 + b.seed + 5) * 0.5 * near;
+        bfT.z += noise1(t * 1.1 + b.seed + 9) * 0.7 * near;
+        b.vel.lerp(bfT, 1 - Math.exp(-dt * (b.land ? 3.5 : 2.2)));
+        b.pos.addScaledVector(b.vel, dt);
+        b.pos.y += Math.sin(b.phase) * 0.22 * dt * near;
+        b.phase += dt * TAU * (8 + (i % 3) * 0.7);
+        b.flap = 0.42 + 0.83 * Math.sin(b.phase);
+        b.timer -= dt;
+        if (b.land && dist < 0.05) { b.state = 'rest'; b.timer = 4 + Math.random() * 6; }
+        else if (!b.land && (dist < 0.4 || b.timer < 0)) bfPick(b);
+        else if (b.land && b.timer < 0) bfWander(b);
+
+        if (b.vel.lengthSq() > 0.0025) bfT.copy(b.vel).normalize(); else bfT.copy(b.fwd);
+        const turn = bfN.crossVectors(b.fwd, bfT).y;
+        b.fwd.lerp(bfT, 1 - Math.exp(-dt * 6)).normalize();
+        b.bank = lerp(b.bank, clamp(turn * 8, -0.6, 0.6), 1 - Math.exp(-dt * 4));
+        b.z.copy(b.fwd); b.z.y = clamp(b.z.y, -0.5, 0.5); b.z.normalize();
+        b.x.crossVectors(UP, b.z).normalize();
+        b.y.crossVectors(b.z, b.x);
+        const cb = Math.cos(b.bank); const sb = Math.sin(b.bank);
+        bfQ.copy(b.x).multiplyScalar(cb).addScaledVector(b.y, sb);
+        b.y.multiplyScalar(cb).addScaledVector(b.x, -sb);
+        b.x.copy(bfQ);
+      } else if (b.state === 'rest') {
+        landingPoint(b, b.pos, bfN);
+        const head = flowers[b.land.index].headParts.head;
+        b.z.set(Math.cos(b.restAngle), Math.sin(b.restAngle), 0).transformDirection(head.matrixWorld);
+        b.y.copy(bfN);
+        b.x.crossVectors(b.y, b.z).normalize();
+        b.z.crossVectors(b.x, b.y);
+        const bask = smoothstep(0.35, 0.9, 0.5 + 0.5 * Math.sin(t * 0.5 + b.seed));
+        b.flap = 1.32 - bask * 1.05 + Math.sin(t * 3 + b.seed) * 0.03;
+        b.timer -= dt;
+        const startled = !reducedMotion && wind.gustLevel > 0.45;
+        if (!reducedMotion && (b.timer < 0 || startled)) {
+          b.state = 'fly';
+          b.vel.copy(bfN).multiplyScalar(1.1);
+          b.vel.x += Math.random() - 0.5;
+          b.fwd.copy(b.vel).normalize();
+          b.phase = 0;
+          bfWander(b);
+        }
+      }
+
+      if (b.state === 'wait') {
+        bfM.makeScale(0, 0, 0);
+        wings.setMatrixAt(i * 2, bfM); wings.setMatrixAt(i * 2 + 1, bfM); bodies.setMatrixAt(i, bfM);
+        continue;
+      }
+      bfM.makeBasis(b.x, b.y, b.z).setPosition(b.pos).multiply(bfS.makeScale(b.size, b.size, b.size));
+      bodies.setMatrixAt(i, bfM);
+      bfW.copy(bfM).multiply(bfR.makeRotationZ(b.flap)).multiply(bfS.makeScale(0.42, 0.42, 0.42));
+      wings.setMatrixAt(i * 2, bfW);
+      bfW.copy(bfM).multiply(bfR.makeRotationZ(-b.flap)).multiply(bfS.makeScale(-0.42, 0.42, 0.42));
+      wings.setMatrixAt(i * 2 + 1, bfW);
+    }
+    wings.instanceMatrix.needsUpdate = true;
+    bodies.instanceMatrix.needsUpdate = true;
+  }
+
+  /* ------------------------------------------------------------------------ */
   /* 6. Background, pollen, camera                                            */
   /* ------------------------------------------------------------------------ */
 
   const backgroundUniforms = {
-    uTime: shared.uTime, uRes: { value: new THREE.Vector2(1, 1) }, uSun: { value: new THREE.Vector2(0.86, 0.86) },
-    uParallax: { value: new THREE.Vector2() }, uGust: { value: 0 }
+    uTime: shared.uTime, uRes: { value: new THREE.Vector2(1, 1) }, uSun: { value: new THREE.Vector2(0.84, 0.82) },
+    uParallax: { value: new THREE.Vector2() }, uGust: { value: 0 }, uHorizon: { value: 0.7 },
+    uFogLin: { value: fogColor }, uFogOut: { value: fogOut }
   };
+  // Golden-hour sky. Everything below the horizon, and the haze on it, is the
+  // exact fog colour the field fades into, so land and sky meet seamlessly.
   const background = new THREE.Mesh(
     new THREE.PlaneGeometry(2, 2),
     new THREE.ShaderMaterial({
@@ -935,43 +1457,40 @@ function main() {
       fragmentShader: `
         ${GLSL_HASH}
         uniform float uTime; uniform vec2 uRes; uniform vec2 uSun; uniform vec2 uParallax; uniform float uGust;
+        uniform float uHorizon; uniform vec3 uFogLin; uniform vec3 uFogOut;
         varying vec2 vUv;
         float fbm(vec2 p){ float f = 0.0; float a = 0.5; for (int i = 0; i < 5; i++){ f += a * vnoise(p); p = p * 2.03 + 3.7; a *= 0.5; } return f; }
         void main(){
           float asp = uRes.x / uRes.y;
           vec2 uv = vUv;
-          vec2 p = (uv - 0.5) * vec2(asp, 1.0) + uParallax * 0.03;
-          vec2 sunUv = uSun + uParallax * 0.012;
-          float sunD = length((uv - sunUv) * vec2(asp, 1.0));
-          vec3 deep = vec3(0.006, 0.008, 0.003);
-          vec3 olive = vec3(0.026, 0.032, 0.011);
-          vec3 col = mix(deep, olive, smoothstep(-0.7, 0.45, p.y + 0.25 * p.x));
-          float n = fbm(p * 1.5 + vec2(uTime * 0.006, 0.0));
-          float n2 = fbm(p * 2.8 - vec2(0.0, uTime * 0.004) + 7.0);
-          col *= mix(1.0, 0.42, smoothstep(0.42, 0.72, n));
-          float glow = exp(-sunD * 2.9);
-          col += vec3(0.36, 0.2, 0.055) * glow * (0.5 + 0.5 * smoothstep(0.3, 0.75, n2)) * (1.0 - 0.45 * smoothstep(0.45, 0.75, n));
-          col += vec3(1.0, 0.7, 0.38) * exp(-sunD * 6.5) * 0.32;
-          // Haze band where light scatters behind the foliage.
-          col += vec3(0.06, 0.04, 0.014) * smoothstep(0.9, 0.0, abs(uv.y - 0.62 - 0.2 * (uv.x - 0.5))) * glow * 0.8;
-          // Out-of-focus sunlight through leaves: soft discs with faint rims.
-          for (int i = 0; i < 22; i++){
-            float fi = float(i);
-            vec2 c = vec2(hash12(vec2(fi, 1.7)), hash12(vec2(fi, 3.1)));
-            c = mix(c, sunUv + (c - 0.5) * vec2(0.9, 0.7), 0.5);
-            c += vec2(sin(uTime * 0.03 + fi), cos(uTime * 0.025 + fi * 1.3)) * 0.012;
-            c += uParallax * 0.012 * (0.5 + hash12(vec2(fi, 9.0)));
-            float r = mix(0.018, 0.062, hash12(vec2(fi, 5.3)));
-            float d = length((uv - c) * vec2(asp, 1.0));
-            float disc = smoothstep(r, r * 0.84, d);
-            float rim = smoothstep(r * 0.72, r * 0.96, d) * disc;
-            float bright = (0.35 + 0.65 * hash12(vec2(fi, 7.7))) * exp(-length((c - sunUv) * vec2(asp, 1.0)) * 1.7);
-            col += vec3(1.0, 0.72, 0.36) * (disc * 0.045 + rim * 0.03) * bright * (1.0 + uGust * 0.15);
-          }
-          col += (hash12(uv * uRes + fract(uTime)) - 0.5) * 0.004;
+          float hgt = uv.y - uHorizon;
+          vec2 sd2 = (uv - uSun) * vec2(asp, 1.0);
+          float sd = length(sd2);
+          vec3 col = mix(uFogLin * 1.1, vec3(0.86, 0.5, 0.24), smoothstep(0.0, 0.07, hgt));
+          col = mix(col, vec3(0.44, 0.34, 0.33), smoothstep(0.05, 0.27, hgt));
+          col = mix(col, vec3(0.13, 0.18, 0.32), smoothstep(0.2, 0.8, hgt));
+          col += vec3(1.0, 0.58, 0.26) * exp(-sd * 3.2) * 0.6;
+          col += vec3(1.0, 0.8, 0.52) * exp(-sd * 14.0) * 0.9;
+          col += vec3(2.4, 1.8, 1.15) * smoothstep(0.03, 0.023, sd);
+          // Long, thin evening clouds, lit gold toward the sun.
+          vec2 cp = vec2((uv.x + uParallax.x * 0.01) * asp * 1.3 + uTime * 0.003, hgt * 6.0);
+          float cl = fbm(cp * vec2(1.0, 2.6) + vec2(0.0, 2.0));
+          cl = smoothstep(0.5, 0.78, cl) * smoothstep(0.03, 0.08, hgt) * (1.0 - smoothstep(0.32, 0.56, hgt));
+          vec3 cloudLit = mix(vec3(0.46, 0.31, 0.31), vec3(1.15, 0.7, 0.38), exp(-sd * 1.8));
+          col = mix(col, cloudLit, cl * 0.72);
+          float ang = atan(sd2.y, sd2.x);
+          col += vec3(0.5, 0.3, 0.12) * pow(vnoise(vec2(ang * 9.0, uTime * 0.05)), 3.0) * exp(-sd * 2.4) * 0.28 * step(0.0, hgt);
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
+          // Distant tree line and horizon haze, mixed in display space exactly as three.js fog is.
+          float xw = (uv.x + uParallax.x * 0.006) * asp;
+          float tl = 0.007 + 0.02 * fbm(vec2(xw * 7.0, 1.7)) + 0.007 * vnoise(vec2(xw * 40.0, 3.0));
+          float tree = 1.0 - smoothstep(tl - 0.003, tl + 0.003, hgt);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(uFogOut * 0.6, uFogOut, 0.3), tree);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogOut, exp(-max(hgt, 0.0) * 55.0) * 0.5 * (1.0 - tree));
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogOut, 1.0 - smoothstep(-0.004, 0.0, hgt));
+          gl_FragColor.rgb += (hash12(uv * uRes + fract(uTime)) - 0.5) * 0.006;
         }`
     })
   );
@@ -1056,7 +1575,8 @@ function main() {
   function computeFraming(key) {
     const layout = LAYOUTS[key];
     const aspect = window.innerWidth / window.innerHeight;
-    const fov = aspect < 0.8 ? 34 : 30;
+    const tall = aspect < 0.8;
+    const fov = tall ? 34 : 30;
     camera.fov = fov;
     const tanH = Math.tan(THREE.MathUtils.degToRad(fov / 2));
     let xmin = Infinity; let xmax = -Infinity; let ytop = -Infinity; let ylow = Infinity;
@@ -1065,16 +1585,17 @@ function main() {
       xmin = Math.min(xmin, c.head[0] - r); xmax = Math.max(xmax, c.head[0] + r);
       ytop = Math.max(ytop, c.head[1] + r); ylow = Math.min(ylow, c.head[1] - r);
     }
-    const margin = aspect < 0.8 ? 0.25 : 0.45;
-    const top = ytop + margin + (aspect < 0.8 ? 0.6 : 0.5);   // room for the top line
-    const bottom = aspect < 0.8 ? ylow - 3.4 : -4.1;           // stems + dedication beneath the heads
+    const margin = tall ? 0.25 : 0.45;
+    const top = ytop + (tall ? 1.3 : 1.7);       // sky above the heads
+    const bottom = ylow - (tall ? 2.6 : 2.0);    // foliage + dedication below
     const halfH = (top - bottom) / 2;
     const halfW = Math.max(Math.abs(xmin), Math.abs(xmax)) + margin;
     const dist = Math.max(halfH / tanH, halfW / (tanH * aspect));
     const visibleHalfH = dist * tanH;
     const centerY = top - visibleHalfH;
     frameBottom = centerY - visibleHalfH;
-    cameraRest.set(0, centerY + 0.15, dist);
+    // Slightly above the flowers, looking down across the field.
+    cameraRest.set(0, centerY + dist * 0.12, dist);
     lookRest.set(0, centerY, 0);
     camera.aspect = aspect;
     camera.updateProjectionMatrix();
@@ -1163,6 +1684,7 @@ function main() {
 
       f.headParts.uniforms.uBloomTime.value = reducedMotion ? 100 : local;
       f.headParts.uniforms.uFlutter.value = 0.16 + w * 0.75;
+      f.headGroup.updateMatrixWorld(true);
 
       for (const leaf of f.leaves) {
         const s = clamp01(leaf.s);
@@ -1187,6 +1709,16 @@ function main() {
       }
     }
 
+    // Field: same wind, evaluated per plant on the GPU.
+    fieldUniforms.uIntro.value = reducedMotion ? 100 : introTime;
+    fieldUniforms.uMotion.value = motionScale;
+    const recent = wind.gusts.length > 6 ? wind.gusts.slice(-6) : wind.gusts;
+    for (let i = 0; i < 6; i++) {
+      const g = recent[i];
+      if (g) { gustA[i].set(g.t0, g.amp, g.x0, g.speed); gustB[i].set(g.attack, g.decay); } else { gustA[i].set(0, 0, 0, 1); gustB[i].set(1, 1); }
+    }
+    updateButterflies(dt);
+
     // Air, pollen and background.
     pollenUniforms.uDrift.value.copy(wind.drift);
     pollenUniforms.uGust.value = Math.min(wind.gustLevel, 1.6);
@@ -1209,6 +1741,10 @@ function main() {
     camera.position.copy(camPos);
     camera.lookAt(camLook);
     camera.updateMatrixWorld();
+    tmpV.set(camera.position.x, camera.position.y, camera.position.z - 1000).project(camera);
+    const horizon = (tmpV.y + 1) / 2;
+    backgroundUniforms.uHorizon.value = horizon;
+    backgroundUniforms.uSun.value.set(camera.aspect < 0.8 ? 0.76 : 0.83, horizon + (camera.aspect < 0.8 ? 0.07 : 0.11));
     pollenUniforms.uFocus.value = camera.position.distanceTo(tmpV.set(0, 0.8, 0));
     backgroundUniforms.uParallax.value.set(pointer.x + driftX, -pointer.y + driftY);
     sunView.copy(SUN_DIR).transformDirection(camera.matrixWorldInverse);
@@ -1316,7 +1852,7 @@ function main() {
         return introTime;
       },
       breeze: sendBreeze,
-      info: () => ({ geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, programs: renderer.info.programs.length, layout: layoutKey })
+      info: () => ({ field: fieldCount, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, programs: renderer.info.programs.length, layout: layoutKey })
     };
   } else {
     start();
