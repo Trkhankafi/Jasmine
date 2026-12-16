@@ -83,6 +83,21 @@ h1 em { color: #f0c86d; font-weight: 500; }
 .breeze-icon { display: inline-block; color: #f0c86d; font-size: 15px; }
 .breeze-button:focus-visible { outline: 1px solid rgba(255,226,154,.85); outline-offset: 3px; }
 .breeze-button:active { transform: translateX(-50%) translateY(0) scale(.97); }
+.music-button {
+  position: absolute; z-index: 3; left: clamp(20px, 5vw, 72px); bottom: 24px;
+  display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 14px;
+  border: 1px solid rgba(255,226,154,.22); border-radius: 999px; background: rgba(20,16,8,.32);
+  color: rgba(246,231,190,.66); font: inherit; font-size: 9px; letter-spacing: .16em; text-transform: uppercase;
+  cursor: pointer; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  transition: color .3s ease, border-color .3s ease, background .3s ease;
+}
+.music-button:hover { color: #fff2ce; border-color: rgba(255,226,154,.5); }
+.music-button:focus-visible { outline: 1px solid rgba(255,226,154,.85); outline-offset: 3px; }
+.music-icon { display: inline-block; color: #f0c86d; font-size: 13px; line-height: 1; }
+.music-button[data-state="on"] .music-icon { animation: musicSway 2.4s ease-in-out infinite; }
+.music-button[data-state="off"] .music-icon { color: rgba(246,231,190,.4); }
+@keyframes musicSway { 50% { transform: translateY(-2px) rotate(-8deg); } }
+.no-webgl .music-button, .boot-failed .music-button { display: none; }
 .corner-note { position: absolute; z-index: 2; right: clamp(20px, 5vw, 72px); bottom: 28px; color: rgba(246,231,190,.4); text-align: right; font-size: 8px; line-height: 1.8; letter-spacing: .16em; pointer-events: none; }
 .corner-note span { color: rgba(246,231,190,.24); font-size: 7px; }
 noscript { position: absolute; z-index: 10; inset: auto 12px 12px; color: white; text-align: center; }
@@ -91,6 +106,7 @@ noscript { position: absolute; z-index: 10; inset: auto 12px 12px; color: white;
 @keyframes statusPulse { 0%,100% { opacity: .55; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.25); } }
 
 @media (max-width: 700px) {
+  .music-button { left: auto; right: 16px; bottom: auto; top: 54px; min-height: 30px; padding: 0 11px; font-size: 8px; }
   .experience { min-height: 520px; }
   .topline { font-size: 7px; letter-spacing: .14em; }
   .topline-mark i { margin-left: 4px; }
@@ -112,6 +128,7 @@ noscript { position: absolute; z-index: 10; inset: auto 12px 12px; color: white;
   .dedication { animation-duration: .01ms; animation-delay: 0ms; }
   #flowerCanvas { transition: none; }
   .breeze-button.gusting .breeze-icon { animation-duration: .01ms; }
+  .music-button[data-state="on"] .music-icon { animation: none; }
 }
 .breeze-button.gusting { color: #fff2ce; border-color: rgba(255,226,154,.7); box-shadow: 0 0 18px rgba(233,184,79,.16); }
 .breeze-button.gusting .breeze-icon { animation: breezeSpin 1.1s cubic-bezier(.2,.7,.3,1); }

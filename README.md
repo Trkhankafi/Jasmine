@@ -15,11 +15,28 @@ A cinematic, real-time 3D sunflower field at golden hour. Three detailed sunflow
 
 **Life and motion**
 - **Opening:** the whole field starts with heads bowed. They lift in a wave from front to back while the three hero flowers unfold and the camera slowly moves in.
-- **Butterflies** in four kinds: orange with black veins and a dotted border, white with charcoal tips, sulphur yellow, and small blue. They flutter on wandering paths, land on the hero flowers, slowly open and close their wings to bask, then fly off. Their wings cast shadows and glow when backlit.
+- **Butterflies** in eight kinds:
+  - **blue morpho**: iridescent blue that shifts as it turns, with a dark border and white and amber spots;
+  - **crimson** with cream patches and gold-ringed eyespots;
+  - **velvet black** with scarlet patches;
+  - **starry night**: blue-black with white speckles;
+  - the earlier four: orange, white, sulphur yellow and small blue.
+
+  They flutter on wandering paths and land on the hero flowers, at most two per flower. There they bask with their wings open, then fly off. Their wings cast shadows and glow when backlit.
 - **Wind:** a constant gentle flow with occasional gusts. Damped springs move the hero stems, heads and leaves.
 - **SEND A BREEZE:** sends a gust across the field from left to right. Flowers bend in turn, pollen speeds up, and any butterflies resting on the flowers take off.
 - **Pollen:** motes drift on the breeze, with depth-of-field bokeh.
 - **Pointer parallax:** a small camera shift on mouse movement.
+
+**Music**
+- A warm generative score built live with the Web Audio API (`music.js`), with no audio files:
+  - soft pads and bass on a slow Dmaj7 – Bm7 – Gmaj7 – Asus progression;
+  - an unhurried kalimba-like melody that never repeats exactly;
+  - occasional birdsong;
+  - a wind layer that swells with the breeze in the scene.
+- **SEND A BREEZE** adds a wind-chime flourish.
+- Browsers only allow sound after a gesture, so the music starts on the visitor's first tap, click or key press.
+- The **Music** button turns it off or on. The choice is remembered, and the audio pauses while the tab is hidden.
 
 ## Technology
 
@@ -35,14 +52,17 @@ Three.js is bundled into `sunflower.bundle.js` together with the scene code, so 
 - `index.html`: page structure.
 - `styles.css`: styling and overlays.
 - `sunflower.bundle.js`: the script the page loads (scene code plus Three.js r170, minified).
-- `script.js`: the readable source for the bundle. The page doesn't load this file directly.
+- `script.js`: the readable source for the scene.
+- `music.js`: the readable source for the music.
+
+The page loads neither of these directly; both are built into `sunflower.bundle.js`.
 - `README.md`: this file.
 
 ## Run it
 
 - **Locally:** double-click `index.html`. Any local server works too.
 - **GitHub Pages:**
-  1. Upload all five files to the repository root.
+  1. Upload all six files to the repository root.
   2. Open **Settings → Pages**, choose **Deploy from a branch**, then select `main` and `/ (root)`.
   3. After an update, press Ctrl+Shift+R once to bypass the cache.
 

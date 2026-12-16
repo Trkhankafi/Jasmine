@@ -4,12 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#080905" />
-  <meta name="description" content="A living, animated 3D sunflower field at golden hour, with butterflies, made especially for Jasmine." />
+  <meta name="description" content="A living, animated 3D sunflower field at golden hour, with butterflies and gentle music, made especially for Jasmine." />
   <title>For You Jasmine 🌻</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500;1,600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=3.0" />
+  <link rel="stylesheet" href="styles.css?v=3.1" />
 </head>
 <body>
   <main class="experience" id="experience">
@@ -43,6 +43,11 @@
       SEND A BREEZE
     </button>
 
+    <button class="music-button" id="musicButton" type="button" aria-pressed="false" aria-label="Background music">
+      <span class="music-icon" aria-hidden="true">♪</span>
+      <span class="music-label">Play music</span>
+    </button>
+
     <div class="corner-note" aria-hidden="true">GROWN WITH CODE<br /><span>ANIMATION · LIGHT · LIFE</span></div>
   </main>
 
@@ -66,6 +71,6 @@
     })();
   </script>
   <!-- sunflower.bundle.js = script.js + Three.js r170, bundled (see README → Editing). -->
-  <script src="sunflower.bundle.js?v=3.0" onerror="window.__sunflowerBootFail && window.__sunflowerBootFail('The 3D sunflower field couldn\'t be loaded.', 'sunflower.bundle.js is missing. Make sure it sits next to index.html, then refresh.')"></script>
+  <script src="sunflower.bundle.js?v=3.1" onerror="window.__sunflowerBootFail && window.__sunflowerBootFail('The 3D sunflower field couldn\'t be loaded.', 'sunflower.bundle.js is missing. Make sure it sits next to index.html, then refresh.')"></script>
 </body>
 </html>

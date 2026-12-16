@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createMusic } from './music.js';
 
 /* ==========================================================================
    Sunflower Bloom — a living, cinematic sunflower bouquet
@@ -1232,23 +1233,36 @@ function main() {
   const butterflyBounds = { xmin: -5, xmax: 5, ymin: -1, ymax: 3, zmin: -2.2, zmax: 2.6 };
   // Wing outline in wing space: hinge at x = 0, span along +x, forewing toward +z.
   const WING_MASK = `
-    float wingMask(vec2 uv){
+    float wingMask(vec2 uv, float spf){
+      int sp = int(spf + 0.5);
+      vec2 fa = vec2(0.5, 0.27); vec2 hc = vec2(0.3, -0.2); vec2 ha = vec2(0.33, 0.3); float scal = 0.0;
+      if (sp == 4) { fa = vec2(0.53, 0.31); ha = vec2(0.37, 0.33); scal = 0.022; }        // blue morpho: broad, scalloped
+      else if (sp == 5) { fa = vec2(0.52, 0.3); ha = vec2(0.36, 0.33); scal = 0.014; }    // crimson owl: rounded
+      else if (sp == 6) { fa = vec2(0.57, 0.25); hc = vec2(0.28, -0.22); ha = vec2(0.32, 0.29); scal = 0.018; } // black & scarlet: long forewings
+      else if (sp == 7) { fa = vec2(0.47, 0.3); ha = vec2(0.33, 0.32); scal = 0.008; }    // starry night: compact, round
       vec2 p = vec2(uv.x, (uv.y - 0.5) * 1.2);
       vec2 f = p - vec2(0.46, 0.2);
       f = vec2(0.9 * f.x + 0.435 * f.y, -0.435 * f.x + 0.9 * f.y);
-      float df = length(f / vec2(0.5, 0.27));
-      float dh = length((p - vec2(0.3, -0.2)) / vec2(0.33, 0.3));
+      float df = length(f / fa);
+      float dh = length((p - hc) / ha);
       float db = length((p - vec2(0.07, 0.0)) / vec2(0.13, 0.24));
-      return min(min(df, dh), db);
+      return min(min(df, dh), db) + scal * sin(atan(p.y, p.x) * 46.0);
+    }
+    vec3 eyespot(vec3 c, vec2 p, vec2 at, float r){
+      float d = length(p - at) / r;
+      c = mix(c, vec3(0.86, 0.6, 0.12), 1.0 - smoothstep(0.9, 1.0, d));
+      c = mix(c, vec3(0.03, 0.025, 0.02), 1.0 - smoothstep(0.6, 0.7, d));
+      c = mix(c, vec3(0.9, 0.85, 0.7), 1.0 - smoothstep(0.1, 0.2, length(p - at - vec2(0.18, 0.2) * r) / r));
+      return c;
     }`;
-  const wingMaterial = patch(new THREE.MeshStandardMaterial({ roughness: 0.5, side: THREE.DoubleSide, envMapIntensity: 1.1, alphaToCoverage: true }), {
-    key: 'wing-v1',
+  const wingMaterial = patch(new THREE.MeshStandardMaterial({ roughness: 0.78, side: THREE.DoubleSide, envMapIntensity: 0.45, alphaToCoverage: true }), {
+    key: 'wing-v2',
     uniforms: { uTranslucency: { value: 1.8 }, uTransTint: { value: new THREE.Vector3(1.0, 0.92, 0.75) } },
     vertexPars: 'attribute float aSpecies; varying float vSpecies; varying vec2 vWingUv;',
     beginVertex: 'vSpecies = aSpecies; vWingUv = uv;',
-    fragmentPars: `${WING_MASK} varying float vSpecies; varying vec2 vWingUv;`,
+    fragmentPars: `${GLSL_HASH} ${WING_MASK} varying float vSpecies; varying vec2 vWingUv;`,
     colorFragment: `
-      float wd = wingMask(vWingUv);
+      float wd = wingMask(vWingUv, vSpecies);
       if (wd > 1.0) discard;
       vec2 wp = vec2(vWingUv.x, (vWingUv.y - 0.5) * 1.2);
       float wr = length(wp); float wa = atan(wp.y, wp.x);
@@ -1270,24 +1284,61 @@ function main() {
         wc = vec3(0.85, 0.78, 0.25);
         wc = mix(wc, vec3(0.9, 0.42, 0.05), smoothstep(0.045, 0.03, length(wp - vec2(0.5, 0.16))));
         wc = mix(wc, wc * 0.8, vein * 0.4);
-      } else {                  // small blue with a dark edge and white fringe
+      } else if (sp == 3) {     // small blue with a dark edge and white fringe
         wc = mix(vec3(0.16, 0.22, 0.7), vec3(0.3, 0.42, 0.95), smoothstep(0.05, 0.5, wr));
         wc = mix(wc, vec3(0.04, 0.04, 0.06), smoothstep(0.86, 0.93, wd));
         wc = mix(wc, vec3(0.85), smoothstep(0.95, 0.99, wd));
         wc = mix(wc, wc * 0.7, vein * 0.3);
+      } else if (sp == 4) {     // blue morpho: iridescent blue, dark border, white and amber spots
+        float face = abs(dot(normalize(vNormal), normalize(vViewPosition)));
+        wc = mix(vec3(0.01, 0.05, 0.38), vec3(0.05, 0.42, 1.0), smoothstep(0.05, 0.55, wr) * (0.5 + 0.5 * face));
+        wc += vec3(0.0, 0.14, 0.28) * pow(face, 3.0);
+        wc = mix(wc, wc * 0.3, vein * 0.55);
+        float rim = smoothstep(0.66, 0.78, wd);
+        wc = mix(wc, vec3(0.03, 0.018, 0.012), rim);
+        float spots = smoothstep(0.32, 0.14, abs(fract(wa * 7.0) - 0.5)) * (1.0 - smoothstep(0.018, 0.04, abs(wd - 0.86)));
+        wc = mix(wc, wp.y > 0.0 ? vec3(0.92, 0.9, 0.85) : vec3(0.95, 0.55, 0.16), spots * rim);
+        wc = mix(wc, vec3(0.8, 0.72, 0.55), smoothstep(0.96, 0.995, wd));
+      } else if (sp == 5) {     // crimson with cream patches and gold-ringed eyespots
+        wc = mix(vec3(0.16, 0.004, 0.01), vec3(0.36, 0.012, 0.022), smoothstep(0.0, 0.6, wr));
+        wc = mix(wc, vec3(0.5, 0.08, 0.09), (0.5 + 0.5 * sin(wd * 42.0)) * smoothstep(0.7, 0.92, wd) * 0.55);
+        float cream = smoothstep(0.62, 0.74, vnoise(wp * 7.0 + 3.0)) * smoothstep(0.22, 0.42, wr) * (1.0 - smoothstep(0.72, 0.84, wd));
+        wc = mix(wc, vec3(0.68, 0.58, 0.2), cream * 0.8);
+        wc = mix(wc, wc * 0.55, vein * 0.5);
+        wc = eyespot(wc, wp, vec2(0.6, 0.33), 0.06);
+        wc = eyespot(wc, wp, vec2(0.74, 0.43), 0.045);
+        wc = eyespot(wc, wp, vec2(0.36, -0.27), 0.085);
+        wc = eyespot(wc, wp, vec2(0.52, -0.33), 0.055);
+        wc = mix(wc, vec3(0.85, 0.75, 0.6), smoothstep(0.96, 0.995, wd));
+      } else if (sp == 6) {     // velvet black with scarlet patches
+        wc = vec3(0.016, 0.013, 0.014);
+        vec2 q = wp - vec2(0.5, 0.15);
+        q = vec2(0.85 * q.x + 0.53 * q.y, -0.53 * q.x + 0.85 * q.y);
+        float redF = 1.0 - smoothstep(0.8, 1.0, length(q / vec2(0.17, 0.065)));
+        float redH = (1.0 - smoothstep(0.75, 1.0, length((wp - vec2(0.27, -0.21)) / vec2(0.15, 0.1)))) * step(wp.y, 0.0);
+        wc = mix(wc, vec3(0.75, 0.018, 0.01), max(redF, redH));
+        wc = mix(wc, wc + 0.02, vein * 0.4);
+      } else {                  // starry night: blue-black, scattered white stars
+        wc = vec3(0.02, 0.022, 0.04);
+        vec2 g = wp * 17.0; vec2 cid = floor(g); vec2 cf = fract(g) - 0.5;
+        vec2 off = vec2(hash12(cid), hash12(cid + 7.1)) - 0.5;
+        float star = step(0.45, hash12(cid + 3.3)) * (1.0 - smoothstep(0.13, 0.22, length(cf - off * 0.45)));
+        wc = mix(wc, vec3(0.92), star * smoothstep(0.1, 0.2, wr));
+        wc = mix(wc, vec3(0.85), smoothstep(0.95, 0.99, wd));
       }
       diffuseColor.rgb = wc * 1.15;
       diffuseColor.a = 1.0 - smoothstep(0.95, 1.0, wd);`,
+    roughnessFragment: 'if (int(vSpecies + 0.5) == 4) roughnessFactor = 0.32;',
     translucent: true
   });
   const wingDepth = patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }), {
-    key: 'wing-depth-v1', uniforms: {},
-    vertexPars: 'varying vec2 vWingUv;', beginVertex: 'vWingUv = uv;',
-    fragmentPars: `${WING_MASK} varying vec2 vWingUv;`,
-    fragmentMain: 'if (wingMask(vWingUv) > 1.0) discard;'
+    key: 'wing-depth-v2', uniforms: {},
+    vertexPars: 'attribute float aSpecies; varying float vSpecies; varying vec2 vWingUv;', beginVertex: 'vSpecies = aSpecies; vWingUv = uv;',
+    fragmentPars: `${WING_MASK} varying float vSpecies; varying vec2 vWingUv;`,
+    fragmentMain: 'if (wingMask(vWingUv, vSpecies) > 1.0) discard;'
   });
 
-  const butterflyCount = reducedMotion ? 3 : (Q.tier === 'low' ? 4 : 7);
+  const butterflyCount = reducedMotion ? 5 : (Q.tier === 'low' ? 6 : 10);
   const wingGeo = new THREE.PlaneGeometry(1, 1.2, 8, 8);
   wingGeo.translate(0.5, 0, 0);
   wingGeo.rotateX(Math.PI / 2);
@@ -1311,8 +1362,8 @@ function main() {
   bodies.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   scene.add(wings, bodies);
 
-  const SPECIES = [0, 1, 2, 0, 3, 1, 0];
-  const SPECIES_SIZE = [1.1, 0.88, 0.9, 0.72];
+  const SPECIES = [4, 5, 7, 6, 0, 4, 1, 7, 5, 6];
+  const SPECIES_SIZE = [1.1, 0.88, 0.9, 0.72, 1.35, 1.15, 1.1, 0.8];
   for (let i = 0; i < butterflyCount; i++) {
     const sp = SPECIES[i % SPECIES.length];
     speciesAttr.setX(i * 2, sp); speciesAttr.setX(i * 2 + 1, sp);
@@ -1335,10 +1386,19 @@ function main() {
     b.land = null;
     b.timer = 2.5 + Math.random() * 2.5;
   }
+  // At most two visitors per flower, settled on opposite sides of the disc.
   function bfLandSomewhere(b) {
     if (!flowers.length) { bfWander(b); return; }
-    const a = Math.random() * TAU; const r = 0.12 + Math.random() * 0.28;
-    b.land = { index: Math.floor(Math.random() * flowers.length), local: new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, discSurface(r / 0.62) + 0.035) };
+    const visitors = flowers.map(() => []);
+    for (const o of butterflies) if (o !== b && o.land && visitors[o.land.index]) visitors[o.land.index].push(o.land.angle);
+    const free = flowers.map((f, k) => k).filter((k) => visitors[k].length < 2);
+    if (!free.length) { bfWander(b); return; }
+    const fewest = Math.min(...free.map((k) => visitors[k].length));
+    const options = free.filter((k) => visitors[k].length === fewest);
+    const index = options[Math.floor(Math.random() * options.length)];
+    const a = visitors[index].length ? visitors[index][0] + Math.PI + (Math.random() - 0.5) * 0.6 : Math.random() * TAU;
+    const r = 0.26 + Math.random() * 0.08;
+    b.land = { index, angle: a, local: new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, discSurface(r / 0.62) + 0.035) };
     b.restAngle = Math.random() * TAU;
     b.timer = 12;
   }
@@ -1407,7 +1467,7 @@ function main() {
         b.y.copy(bfN);
         b.x.crossVectors(b.y, b.z).normalize();
         b.z.crossVectors(b.x, b.y);
-        const bask = smoothstep(0.35, 0.9, 0.5 + 0.5 * Math.sin(t * 0.5 + b.seed));
+        const bask = smoothstep(0.12, 0.5, 0.5 + 0.5 * Math.sin(t * 0.45 + b.seed));
         b.flap = 1.32 - bask * 1.05 + Math.sin(t * 3 + b.seed) * 0.03;
         b.timer -= dt;
         const startled = !reducedMotion && wind.gustLevel > 0.45;
@@ -1641,6 +1701,7 @@ function main() {
     simTime += dt * (reducedMotion ? 0.55 : 1);
     shared.uTime.value = simTime;
     wind.update(simTime, dt, motionScale);
+    music.setWind(wind.sample(0, simTime));
 
     // Fixed sub-steps keep the springs stable at any frame rate.
     const steps = Math.max(1, Math.ceil(dt / (1 / 120)));
@@ -1809,11 +1870,45 @@ function main() {
     const amp = now - gustCooldown < 1200 ? 0.4 : 0.85;   // repeated taps add a smaller follow-up gust
     gustCooldown = now;
     wind.gust(simTime, reducedMotion ? 0.6 : amp, true);
+    music.chime();
     breezeButton.classList.remove('gusting');
     void breezeButton.offsetWidth;
     breezeButton.classList.add('gusting');
   }
   breezeButton.addEventListener('click', sendBreeze);
+
+  /* --------------------------------- Music -------------------------------- */
+  // Browsers only allow sound after a gesture, so the score starts on the first
+  // tap, click or key press anywhere, unless the visitor switched it off before.
+  const music = createMusic();
+  const musicButton = document.querySelector('#musicButton');
+  const musicLabel = musicButton.querySelector('.music-label');
+  let musicPref = 'on';
+  try { musicPref = window.localStorage.getItem('sunflower-music') || 'on'; } catch (e) { /* storage unavailable */ }
+  let musicStartedAt = 0;
+  function setMusicUI(state) {
+    musicButton.dataset.state = state;
+    musicButton.setAttribute('aria-pressed', state === 'on' ? 'true' : 'false');
+    musicLabel.textContent = state === 'on' ? 'Music on' : state === 'off' ? 'Music off' : 'Play music';
+  }
+  function saveMusicPref(value) {
+    musicPref = value;
+    try { window.localStorage.setItem('sunflower-music', value); } catch (e) { /* storage unavailable */ }
+  }
+  setMusicUI(musicPref === 'off' ? 'off' : 'idle');
+  function firstGesture() {
+    window.removeEventListener('pointerdown', firstGesture, true);
+    window.removeEventListener('keydown', firstGesture, true);
+    if (CAPTURE || musicPref === 'off' || music.on) return;
+    if (music.start()) { setMusicUI('on'); musicStartedAt = performance.now(); }
+  }
+  window.addEventListener('pointerdown', firstGesture, true);
+  window.addEventListener('keydown', firstGesture, true);
+  musicButton.addEventListener('click', () => {
+    if (performance.now() - musicStartedAt < 600) return;   // this same tap just started it
+    if (music.on) { music.stop(); setMusicUI('off'); saveMusicPref('off'); }
+    else if (music.start()) { setMusicUI('on'); saveMusicPref('on'); }
+  });
   breezeButton.addEventListener('animationend', () => breezeButton.classList.remove('gusting'));
 
   const finePointer = window.matchMedia('(pointer: fine)').matches;
@@ -1835,6 +1930,7 @@ function main() {
   motionQuery.addEventListener('change', (e) => { reducedMotion = e.matches; });
 
   document.addEventListener('visibilitychange', () => {
+    music.setHidden(document.hidden);
     if (CAPTURE) return;
     if (document.hidden) stop(); else start();
   });
