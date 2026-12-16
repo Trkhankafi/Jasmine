@@ -9,25 +9,23 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500;1,600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css" />
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
-      }
-    }
-  </script>
+  <link rel="stylesheet" href="styles.css?v=2.2" />
 </head>
 <body>
   <main class="experience" id="experience">
     <div class="backdrop" aria-hidden="true">
       <div class="backdrop-glow glow-one"></div>
       <div class="backdrop-glow glow-two"></div>
-      <div class="backdrop-grain"></div>
-      <div class="backdrop-vignette"></div>
     </div>
 
-    <canvas id="flowerCanvas" aria-label="Three dimensional animated sunflower bouquet"></canvas>
+    <canvas id="flowerCanvas" role="img" aria-label="Three sunflowers in a bouquet, opening in warm evening light and swaying in a gentle breeze"></canvas>
+
+    <div class="lens" aria-hidden="true">
+      <div class="lens-vignette"></div>
+      <div class="lens-grain"></div>
+    </div>
+
+    <p class="webgl-fallback" role="status"><span id="fallbackText">Your browser couldn't start 3D graphics, so the living bouquet can't bloom here.<br />Try a recent version of Chrome, Edge, Firefox or Safari.</span><small id="fallbackDetail"></small></p>
 
     <header class="topline" aria-hidden="true">
       <span class="topline-mark">BOTANICAL STUDY <i>№ 001</i></span>
@@ -40,7 +38,7 @@
       <div class="ornament" aria-hidden="true"><span></span><b>✦</b><span></span></div>
     </section>
 
-    <button class="breeze-button" id="breezeButton" type="button">
+    <button class="breeze-button" id="breezeButton" type="button" aria-label="Send a breeze through the sunflowers">
       <span class="breeze-icon" aria-hidden="true">✧</span>
       SEND A BREEZE
     </button>
@@ -49,6 +47,25 @@
   </main>
 
   <noscript>This animated sunflower garden needs JavaScript enabled.</noscript>
-  <script type="module" src="script.js"></script>
+  <script>
+    // Start-up watchdog: if the 3D scene never starts (missing file, stale
+    // cache), say so on screen instead of failing silently.
+    (function () {
+      function fail(message, detail) {
+        if (document.body.classList.contains('is-ready')) return;
+        document.body.classList.add('boot-failed');
+        document.getElementById('fallbackText').textContent = message;
+        if (detail) document.getElementById('fallbackDetail').textContent = detail;
+      }
+      window.__sunflowerBootFail = fail;
+      setTimeout(function () {
+        if (!document.body.classList.contains('is-ready') && !document.body.classList.contains('no-webgl') && !document.body.classList.contains('boot-failed')) {
+          fail('The 3D bouquet didn\'t load.', 'Check your connection, then refresh with Ctrl+Shift+R (Cmd+Shift+R on a Mac). The browser console has details.');
+        }
+      }, 12000);
+    })();
+  </script>
+  <!-- sunflower.bundle.js = script.js + Three.js r170, bundled (see README → Editing). -->
+  <script src="sunflower.bundle.js?v=2.2" onerror="window.__sunflowerBootFail && window.__sunflowerBootFail('The 3D bouquet couldn\'t be loaded.', 'sunflower.bundle.js is missing. Make sure it sits next to index.html, then refresh.')"></script>
 </body>
 </html>
